@@ -1,4 +1,4 @@
-# memory-caching-rnn
+# Memory caching for recurrent models
 
 A CPU-only numpy demo of **memory caching** for recurrent sequence
 models: instead of compressing an entire input into one fixed-size
@@ -12,25 +12,25 @@ Linear-time recurrent models (modern RNNs, linear-attention/fast-weight
 layers) keep a single fixed-size state. As the sequence grows, new
 associations overwrite old ones, which is why these models lag
 Transformers on recall-heavy tasks. Full attention fixes recall but
-costs O(L²).
+costs $`O(L^2)`$ across all query positions in a sequence of length $`L`$.
 
 Memory caching is the middle ground described in a Google Research
 paper on memory-augmented sequence models
 ([arXiv:2602.24281](https://arxiv.org/abs/2602.24281), from the same
 line of work as Titans and MIRAS):
 
-| Architecture | Cost per sequence | Recall behaviour |
+| Architecture | Cost across all query positions at fixed dimension | Recall behaviour |
 |---|---|---|
-| Standard RNN / linear attention | O(L) | forgets early tokens |
-| Memory caching (N checkpoints) | O(N·L) | tunable via N |
-| Full attention | O(L²) | near-perfect |
+| Standard RNN / linear attention | $`O(L)`$ | forgets early tokens |
+| Memory caching (N checkpoints) | $`O(NL)`$ | tunable via N |
+| Full attention | $`O(L^2)`$ | near-perfect |
 
 You choose N and smoothly interpolate between RNN-like efficiency and
 Transformer-like recall. Hybrid RNN/attention stacks can be seen as an
 implicit special case of the same idea.
 
 This repo reproduces that trade-off with a training-free fast-weight
-memory (`S ← λ·S + v·kᵀ`, read `S·q`) on a synthetic key-value recall
+memory (update $`S\leftarrow\lambda S+vk^{\mathsf T}`$, read $`Sq`$) on a synthetic key-value recall
 task, comparing four readouts:
 
 1. **final state** – vanilla RNN behaviour, only the last state is visible
@@ -39,6 +39,10 @@ task, comparing four readouts:
    checkpoints (the variant reported to work best; here the gate is a
    training-free readout-magnitude heuristic)
 4. **full attention** – the quadratic upper bound
+
+The printed cost summary estimates multiplications **per query**.
+For state dimension $`d`$, the final-state read costs $`d^2`$, the checkpoint
+estimate is $`Nd^2`$ and full attention costs about $`2Ld`$.
 
 Expected shape of the result: the final-state readout collapses as L
 grows past the state's capacity, while the gated cached readout stays
@@ -55,16 +59,7 @@ close to full attention at a fraction of the cost.
 
 ## How the pieces fit
 
-```mermaid
-flowchart LR
-    T[recall.py<br/>random key/value pairs] --> R[memory.py<br/>fast-weight recurrence]
-    R -->|checkpoint at each<br/>segment boundary| C[(cached states<br/>S1 ... SN)]
-    C --> F[final-state readout]
-    C --> S[residual sum readout]
-    C --> G[gated GRM readout]
-    T --> A[full attention readout]
-    F & S & G & A --> E[run_demo.py<br/>accuracy vs length table]
-```
+![Memory caching for recurrent models workflow from recall.py to run_demo.py](docs/architecture.svg)
 
 ## Run it
 
